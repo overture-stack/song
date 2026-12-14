@@ -344,6 +344,15 @@ public class AnalysisServiceImpl implements AnalysisService {
     return ids.stream().map(this::unsecuredDeepRead).collect(Collectors.toList());
   }
 
+  @Override
+  public Set<String> getStudyIds(@NonNull Collection<String> analysisIds) {
+    if (analysisIds.isEmpty()) {
+      // An empty IN list is not valid SQL.
+      return Set.of();
+    }
+    return repository.findStudyIdsByAnalysisIdIn(analysisIds);
+  }
+
   /**
    * Unsecurely reads an analysis WITH all of its files, samples and info, but does not verify if
    * the studyId used in the request is allowed to read this analysis

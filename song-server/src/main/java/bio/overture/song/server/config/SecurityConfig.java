@@ -117,8 +117,6 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
         .permitAll()
         .antMatchers("/entities/**")
         .permitAll()
-        .antMatchers("/export/**")
-        .permitAll()
         .antMatchers(HttpMethod.GET, "/schemas/**") // AKA. AnalysisType
         .permitAll()
         .antMatchers(

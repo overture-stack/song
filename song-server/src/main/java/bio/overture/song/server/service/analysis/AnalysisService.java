@@ -37,6 +37,12 @@ public interface AnalysisService {
 
   List<Analysis> unsecuredDeepReads(Collection<String> ids);
 
+  /**
+   * Returns the studies the given analyses belong to, without loading the analyses. Ids that do not
+   * exist are left out.
+   */
+  Set<String> getStudyIds(Collection<String> analysisIds);
+
   Analysis unsecuredDeepRead(String id);
 
   List<FileEntity> unsecuredReadFiles(String id);

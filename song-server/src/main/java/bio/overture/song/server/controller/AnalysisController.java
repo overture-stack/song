@@ -202,6 +202,7 @@ public class AnalysisController {
   @ApiOperation(
       value = "IdSearch",
       notes = "Search for analysis objects by specifying an IdSearchRequest")
+  @PreAuthorize("@studySecurity.authorizeRead(authentication, #studyId)")
   @PostMapping(
       value = "/search/id",
       consumes = {APPLICATION_JSON_VALUE, APPLICATION_JSON_UTF8_VALUE})

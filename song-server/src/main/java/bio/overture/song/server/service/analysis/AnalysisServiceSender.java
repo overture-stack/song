@@ -155,6 +155,11 @@ public class AnalysisServiceSender implements AnalysisService {
   }
 
   @Override
+  public Set<String> getStudyIds(Collection<String> analysisIds) {
+    return internalAnalysisService.getStudyIds(analysisIds);
+  }
+
+  @Override
   public Analysis unsecuredDeepRead(String id) {
     return internalAnalysisService.unsecuredDeepRead(id);
   }

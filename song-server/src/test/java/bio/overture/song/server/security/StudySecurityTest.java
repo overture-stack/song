@@ -1,14 +1,18 @@
 package bio.overture.song.server.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import bio.overture.song.server.security.authz.AuthZAuthorizationService;
 import bio.overture.song.server.security.authz.AuthZServiceTokenAuthentication;
 import bio.overture.song.server.security.authz.AuthZServiceTokenCredentials;
 import bio.overture.song.server.security.authz.AuthZUserClaims;
 import bio.overture.song.server.security.authz.AuthZUserTokenAuthentication;
+import bio.overture.song.server.service.analysis.AnalysisService;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import lombok.val;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -86,6 +90,71 @@ public class StudySecurityTest {
 
     assertThat(studySecurity.authorizeRead(authentication, STUDY_ID)).isTrue();
     assertThat(studySecurity.authorize(authentication, STUDY_ID)).isTrue();
+  }
+
+  @Test
+  public void authorizeReadAll_grantsWhenUserCanReadEveryStudy() {
+    val authentication = userAuthentication(false, List.of("OTHER"), List.of(STUDY_ID));
+
+    assertThat(studySecurity.authorizeReadAll(authentication, List.of(STUDY_ID, "OTHER"))).isTrue();
+  }
+
+  @Test
+  public void authorizeReadAll_deniesWhenUserCannotReadOneStudy() {
+    val authentication = userAuthentication(false, List.of(), List.of(STUDY_ID));
+
+    assertThat(studySecurity.authorizeReadAll(authentication, List.of(STUDY_ID, "OTHER")))
+        .isFalse();
+  }
+
+  @Test
+  public void authorizeReadAll_grantsServiceAndAdmin() {
+    val studies = List.of(STUDY_ID, "OTHER");
+
+    assertThat(studySecurity.authorizeReadAll(serviceAuthentication(), studies)).isTrue();
+    assertThat(
+            studySecurity.authorizeReadAll(userAuthentication(true, List.of(), List.of()), studies))
+        .isTrue();
+  }
+
+  @Test
+  public void authorizeReadAll_grantsEmptyStudyList() {
+    val authentication = userAuthentication(false, List.of(), List.of());
+
+    assertThat(studySecurity.authorizeReadAll(authentication, List.of())).isTrue();
+  }
+
+  private void givenAnalysesInStudies(List<String> analysisIds, Set<String> studyIds) {
+    val analysisService = mock(AnalysisService.class);
+    when(analysisService.getStudyIds(analysisIds)).thenReturn(studyIds);
+    ReflectionTestUtils.setField(studySecurity, "analysisService", analysisService);
+  }
+
+  @Test
+  public void authorizeReadAnalyses_grantsWhenUserCanReadEveryStudy() {
+    val analysisIds = List.of("AN-1", "AN-2");
+    givenAnalysesInStudies(analysisIds, Set.of(STUDY_ID, "OTHER"));
+    val authentication = userAuthentication(false, List.of(), List.of(STUDY_ID, "OTHER"));
+
+    assertThat(studySecurity.authorizeReadAnalyses(authentication, analysisIds)).isTrue();
+  }
+
+  @Test
+  public void authorizeReadAnalyses_deniesWhenOneAnalysisIsInUnreadableStudy() {
+    val analysisIds = List.of("AN-1", "AN-2");
+    givenAnalysesInStudies(analysisIds, Set.of(STUDY_ID, "OTHER"));
+    val authentication = userAuthentication(false, List.of(), List.of(STUDY_ID));
+
+    assertThat(studySecurity.authorizeReadAnalyses(authentication, analysisIds)).isFalse();
+  }
+
+  @Test
+  public void authorizeReadAnalyses_grantsUnknownIdsSoTheyFailAsNotFound() {
+    val analysisIds = List.of("MISSING");
+    givenAnalysesInStudies(analysisIds, Set.of());
+    val authentication = userAuthentication(false, List.of(), List.of());
+
+    assertThat(studySecurity.authorizeReadAnalyses(authentication, analysisIds)).isTrue();
   }
 
   @Test

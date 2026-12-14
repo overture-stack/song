@@ -17,11 +17,22 @@
 package bio.overture.song.server.repository;
 
 import bio.overture.song.server.model.analysis.Analysis;
+import java.util.Collection;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface AnalysisRepository
     extends JpaRepository<Analysis, String>, JpaSpecificationExecutor<Analysis> {
 
   long countAllByStudyIdAndAnalysisId(String studyId, String analysisId);
+
+  /**
+   * Returns the studies the given analyses belong to, without loading the analyses. Ids that do not
+   * exist are left out.
+   */
+  @Query("select distinct a.studyId from Analysis a where a.analysisId in :analysisIds")
+  Set<String> findStudyIdsByAnalysisIdIn(@Param("analysisIds") Collection<String> analysisIds);
 }

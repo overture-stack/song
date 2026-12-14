@@ -63,6 +63,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -407,6 +408,27 @@ public class AnalysisServiceTest {
     val payload = payloadGenerator.generateDefaultRandomPayload(VARIANT_CALL);
 
     assertSongError(() -> service.create(nonExistentStudyId, payload), STUDY_ID_DOES_NOT_EXIST);
+  }
+
+  @Test
+  @Transactional
+  public void testGetStudyIds() {
+    val otherStudyId = studyGenerator.createRandomStudy();
+    val otherAnalysisGenerator = createAnalysisGenerator(otherStudyId, service, randomGenerator);
+
+    val first = analysisGenerator.createDefaultRandomSequencingReadAnalysis();
+    val second = analysisGenerator.createDefaultRandomVariantCallAnalysis();
+    val other = otherAnalysisGenerator.createDefaultRandomSequencingReadAnalysis();
+    val missingId = analysisGenerator.generateNonExistingAnalysisId();
+
+    val studyIds =
+        service.getStudyIds(
+            List.of(
+                first.getAnalysisId(), second.getAnalysisId(), other.getAnalysisId(), missingId));
+
+    assertEquals(Set.of(DEFAULT_STUDY_ID, otherStudyId), studyIds);
+    assertEquals(Set.of(), service.getStudyIds(List.of(missingId)));
+    assertEquals(Set.of(), service.getStudyIds(List.of()));
   }
 
   @Test

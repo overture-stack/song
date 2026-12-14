@@ -22,7 +22,9 @@ import static bio.overture.song.server.utils.Scopes.extractGrantedScopesFromRpt;
 import bio.overture.song.server.security.authz.AuthZAuthorizationService;
 import bio.overture.song.server.security.authz.AuthZServiceTokenAuthentication;
 import bio.overture.song.server.security.authz.AuthZUserTokenAuthentication;
+import bio.overture.song.server.service.analysis.AnalysisService;
 import bio.overture.song.server.service.auth.KeycloakAuthorizationService;
+import java.util.Collection;
 import java.util.Set;
 import lombok.*;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +44,8 @@ public class StudySecurity {
   @Autowired private KeycloakAuthorizationService keycloakAuthorizationService;
 
   @Autowired private AuthZAuthorizationService authZAuthorizationService;
+
+  @Autowired private AnalysisService analysisService;
 
   /**
    * Checks whether the request may read data in a study. The result is logged at INFO level with
@@ -79,6 +83,30 @@ public class StudySecurity {
     }
 
     return logStudyAccess("read", studyId, authentication, decision);
+  }
+
+  /**
+   * Checks whether the request may read data in every one of the given studies, using {@link
+   * #authorizeRead} for each. Used when one request reads data from several studies, such as
+   * exporting a list of analyses.
+   *
+   * <p>Returns true for an empty collection: there is no study data to protect.
+   */
+  public boolean authorizeReadAll(
+      @NonNull Authentication authentication, @NonNull Collection<String> studyIds) {
+    return studyIds.stream().distinct().allMatch(studyId -> authorizeRead(authentication, studyId));
+  }
+
+  /**
+   * Checks whether the request may read every one of the given analyses, without loading them.
+   * Access is checked with {@link #authorizeReadAll} against the studies the analyses belong to.
+   *
+   * <p>Ids that do not exist are ignored and never cause a denial. Returns true when none of the
+   * ids exist.
+   */
+  public boolean authorizeReadAnalyses(
+      @NonNull Authentication authentication, @NonNull Collection<String> analysisIds) {
+    return authorizeReadAll(authentication, analysisService.getStudyIds(analysisIds));
   }
 
   /**
