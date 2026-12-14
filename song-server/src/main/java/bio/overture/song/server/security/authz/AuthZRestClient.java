@@ -3,8 +3,10 @@ package bio.overture.song.server.security.authz;
 import bio.overture.song.server.config.PCGLAuthZConfig;
 import bio.overture.song.server.security.authz.dto.AuthZCreateServiceTokenRequest;
 import bio.overture.song.server.security.authz.dto.AuthZCreateServiceTokenResponse;
-import bio.overture.song.server.security.authz.dto.AuthZServiceTokenVerificationResponse;
 import bio.overture.song.server.security.authz.dto.AuthZUserDetailsResponse;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
@@ -13,6 +15,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -24,6 +27,8 @@ public class AuthZRestClient {
   @Autowired private PCGLAuthZConfig pcglAuthZConfig;
 
   private final RestTemplate restTemplate = new RestTemplate();
+
+  private final ObjectMapper objectMapper = new ObjectMapper();
 
   private Optional<String> serviceVerificationToken = Optional.empty();
 
@@ -121,36 +126,97 @@ public class AuthZRestClient {
   }
 
   /**
-   * Makes a request to AuthZ to verify if a service token credentials are valid. This should be
-   * used when this application receives a Service Token and ID as headers with any request.
+   * Asks AuthZ whether a service token was issued to the given service ID. This is used to verify
+   * the Service Token and ID headers received with an incoming request. Every call makes a new
+   * request to AuthZ; results are not cached.
    *
-   * @param credentials
-   * @return true if the provided credentials are valid
-   * @throws RestClientException
+   * <p>Returns:
+   *
+   * <ul>
+   *   <li>true - AuthZ responded with a 2xx status and `{ "result": true }`
+   *   <li>false - AuthZ responded with a 2xx status and `{ "result": false }`, or 403 because it
+   *       does not know the service ID
+   * </ul>
+   *
+   * @throws AuthZServiceVerificationException when AuthZ cannot be reached, responds with any other
+   *     status, or responds without a boolean `result`. The status and response body are logged.
    */
   public boolean verifyServiceToken(AuthZServiceTokenCredentials credentials)
-      throws RestClientException {
-    String url =
+      throws AuthZServiceVerificationException {
+    // The service ID comes from the incoming request, so it is encoded as a single path segment.
+    // Passing a URI (not a String) to the RestTemplate prevents it from being encoded a second
+    // time as a URI template.
+    URI url =
         UriComponentsBuilder.fromHttpUrl(pcglAuthZConfig.getHost())
-            .pathSegment("service")
-            .pathSegment(credentials.getServiceId())
-            .pathSegment("verify")
-            .toUriString();
+            .pathSegment("service", credentials.getServiceId(), "verify")
+            .build()
+            .encode()
+            .toUri();
 
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Service-Token", credentials.getServiceToken());
 
     HttpEntity<Void> request = new HttpEntity<>(headers);
 
-    ResponseEntity<AuthZServiceTokenVerificationResponse> response =
-        restTemplate.exchange(
-            url, HttpMethod.GET, request, AuthZServiceTokenVerificationResponse.class);
+    ResponseEntity<String> response;
+    try {
+      response = restTemplate.exchange(url, HttpMethod.GET, request, String.class);
+    } catch (HttpClientErrorException.Forbidden e) {
+      log.debug(
+          "Verify Service Token. AuthZ does not recognize the service ID. Response code: {} - body: {}",
+          e.getStatusCode(),
+          e.getResponseBodyAsString());
+      return false;
+    } catch (HttpStatusCodeException e) {
+      log.error(
+          "Verify Service Token. Unexpected response from AuthZ. Response code: {} - body: {}",
+          e.getStatusCode(),
+          e.getResponseBodyAsString());
+      throw new AuthZServiceVerificationException(
+          "AuthZ responded to service token verification with status " + e.getStatusCode(), e);
+    } catch (RestClientException e) {
+      log.error("Verify Service Token. Request to AuthZ failed.", e);
+      throw new AuthZServiceVerificationException(
+          "Unable to complete service token verification request to AuthZ", e);
+    }
 
     val body = response.getBody();
 
     log.debug("Verify Service Token. Response code: {} - body: {}", response.getStatusCode(), body);
 
-    return body != null && body.isResult();
+    val result = readVerificationResult(body);
+    if (!response.getStatusCode().is2xxSuccessful() || result.isEmpty()) {
+      log.error(
+          "Verify Service Token. Unexpected response from AuthZ. Response code: {} - body: {}",
+          response.getStatusCode(),
+          body);
+      throw new AuthZServiceVerificationException(
+          "AuthZ responded to service token verification with status "
+              + response.getStatusCode()
+              + " and no usable boolean result");
+    }
+    return result.get();
+  }
+
+  /**
+   * Reads the `result` property from a service token verification response body.
+   *
+   * @return the value of `result` when the body is a JSON object with a boolean `result`, otherwise
+   *     empty (including when the body is missing or is not valid JSON).
+   */
+  private Optional<Boolean> readVerificationResult(String body) {
+    if (body == null) {
+      return Optional.empty();
+    }
+    try {
+      val result = objectMapper.readTree(body).get("result");
+      if (result == null || !result.isBoolean()) {
+        return Optional.empty();
+      }
+      return Optional.of(result.booleanValue());
+    } catch (JsonProcessingException e) {
+      return Optional.empty();
+    }
   }
 
   /**

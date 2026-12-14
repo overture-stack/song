@@ -43,27 +43,95 @@ public class StudySecurity {
 
   @Autowired private AuthZAuthorizationService authZAuthorizationService;
 
-  public boolean authorize(@NonNull Authentication authentication, @NonNull final String studyId) {
-    log.info("Checking study-level authorization for studyId {}", studyId);
-
+  /**
+   * Checks whether the request may read data in a study. The result is logged at INFO level with
+   * the requester, study, and reason.
+   *
+   * <p>With the pcglauthz provider, access is granted to:
+   *
+   * <ul>
+   *   <li>a verified service, for every study
+   *   <li>a user who can read the study, per {@link AuthZAuthorizationService#checkReadStudy}
+   * </ul>
+   *
+   * <p>Other providers use the same scope check as {@link #authorize}.
+   */
+  public boolean authorizeRead(
+      @NonNull Authentication authentication, @NonNull final String studyId) {
+    AccessDecision decision;
     if ("pcglauthz".equalsIgnoreCase(provider)) {
 
       if (authentication instanceof AuthZServiceTokenAuthentication) {
-        // Verified service token. Services have permission to read and write study data.
-        return true;
-      }
-      if (authentication instanceof AuthZUserTokenAuthentication) {
+        // Verified service token. Services can read data from every study.
+        decision = AccessDecision.grant("verified service");
+      } else if (authentication instanceof AuthZUserTokenAuthentication) {
 
         val claims = ((AuthZUserTokenAuthentication) authentication).getUserClaims();
 
-        return authZAuthorizationService.canEditStudy(claims, studyId);
+        decision = authZAuthorizationService.checkReadStudy(claims, studyId);
+      } else {
+        // Fallthrough case for if something unexpected happened and the Authentication object
+        // does not match any of the expected types. Deny access to protected resource.
+        decision = unsupportedAuthentication(authentication);
       }
-
-      // Fallthrough case for if something unexpected happened and the Authentication object does
-      // not match any of the expected types. Deny access to protected resource.
-      return false;
+    } else {
+      decision = checkStudyScopes(authentication, studyId);
     }
 
+    return logStudyAccess("read", studyId, authentication, decision);
+  }
+
+  /**
+   * Checks whether the request may modify data in a study. The result is logged at INFO level with
+   * the requester, study, and reason.
+   *
+   * <p>With the pcglauthz provider, only a user who can edit the study, per {@link
+   * AuthZAuthorizationService#checkEditStudy}, is granted access. Services are always denied.
+   */
+  public boolean authorize(@NonNull Authentication authentication, @NonNull final String studyId) {
+    AccessDecision decision;
+    if ("pcglauthz".equalsIgnoreCase(provider)) {
+
+      if (authentication instanceof AuthZServiceTokenAuthentication) {
+        // Verified service token. Services have read-only access and cannot modify study data.
+        decision = AccessDecision.deny("services have read-only access");
+      } else if (authentication instanceof AuthZUserTokenAuthentication) {
+
+        val claims = ((AuthZUserTokenAuthentication) authentication).getUserClaims();
+
+        decision = authZAuthorizationService.checkEditStudy(claims, studyId);
+      } else {
+        // Fallthrough case for if something unexpected happened and the Authentication object
+        // does not match any of the expected types. Deny access to protected resource.
+        decision = unsupportedAuthentication(authentication);
+      }
+    } else {
+      decision = checkStudyScopes(authentication, studyId);
+    }
+
+    return logStudyAccess("write", studyId, authentication, decision);
+  }
+
+  private static AccessDecision unsupportedAuthentication(Authentication authentication) {
+    return AccessDecision.deny(
+        "unsupported authentication type " + authentication.getClass().getSimpleName());
+  }
+
+  /** Logs the outcome of a study access check and returns whether access was granted. */
+  private static boolean logStudyAccess(
+      String accessType, String studyId, Authentication authentication, AccessDecision decision) {
+    log.info(
+        "Study {} access {} - studyId={} {} reason={}",
+        accessType,
+        decision.isGranted() ? "granted" : "denied",
+        studyId,
+        Requester.describe(authentication),
+        decision.getReason());
+    return decision.isGranted();
+  }
+
+  /** Scope based study check used by the upstream Keycloak and Ego providers. */
+  private AccessDecision checkStudyScopes(Authentication authentication, String studyId) {
     Set<String> grantedScopes;
 
     if ("keycloak".equalsIgnoreCase(provider) && authentication instanceof JwtAuthenticationToken) {
@@ -78,7 +146,10 @@ public class StudySecurity {
       grantedScopes = extractGrantedScopes(authentication);
     }
 
-    return verifyOneOfStudyScope(grantedScopes, studyId);
+    if (verifyOneOfStudyScope(grantedScopes, studyId)) {
+      return AccessDecision.grant("has study or system scope");
+    }
+    return AccessDecision.deny("missing study or system scope");
   }
 
   public boolean isGrantedForStudy(@NonNull String tokenScope, @NonNull String studyId) {

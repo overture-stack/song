@@ -40,28 +40,47 @@ public class SystemSecurity {
   @Autowired private KeycloakAuthorizationService keycloakAuthorizationService;
   @Autowired private AuthZAuthorizationService authZAuthorizationService;
 
+  /**
+   * Checks whether the request has system level access, for example to register schemas. The result
+   * is logged at INFO level with the requester and reason.
+   *
+   * <p>With the pcglauthz provider, only an admin user, per {@link
+   * AuthZAuthorizationService#checkAdmin}, is granted access. Services are always denied.
+   */
   public boolean authorize(@NonNull Authentication authentication) {
-    log.debug("Checking system-level authorization");
-
+    AccessDecision decision;
     if ("pcglauthz".equalsIgnoreCase(provider)) {
 
       if (authentication instanceof AuthZServiceTokenAuthentication) {
         // Verified service token. Services do not have system level access to modify schemas or
         // studies.
-        return false;
-      }
-      if (authentication instanceof AuthZUserTokenAuthentication) {
+        decision = AccessDecision.deny("services do not have system access");
+      } else if (authentication instanceof AuthZUserTokenAuthentication) {
 
         val claims = ((AuthZUserTokenAuthentication) authentication).getUserClaims();
 
-        return authZAuthorizationService.isAdmin(claims);
+        decision = authZAuthorizationService.checkAdmin(claims);
+      } else {
+        // Fallthrough case for if something unexpected happened and the Authentication object
+        // does not match any of the expected types. Deny access to protected resource.
+        decision =
+            AccessDecision.deny(
+                "unsupported authentication type " + authentication.getClass().getSimpleName());
       }
-
-      // Fallthrough case for if something unexpected happened and the Authentication object does
-      // not match any of the expected types. Deny access to protected resource.
-      return false;
+    } else {
+      decision = checkSystemScopes(authentication);
     }
 
+    log.info(
+        "System access {} - {} reason={}",
+        decision.isGranted() ? "granted" : "denied",
+        Requester.describe(authentication),
+        decision.getReason());
+    return decision.isGranted();
+  }
+
+  /** Scope based system check used by the upstream Keycloak and Ego providers. */
+  private AccessDecision checkSystemScopes(Authentication authentication) {
     Set<String> grantedScopes;
 
     if ("keycloak".equalsIgnoreCase(provider) && authentication instanceof JwtAuthenticationToken) {
@@ -76,7 +95,10 @@ public class SystemSecurity {
       grantedScopes = extractGrantedScopes(authentication);
     }
 
-    return verifyOneOfSystemScope(grantedScopes);
+    if (verifyOneOfSystemScope(grantedScopes)) {
+      return AccessDecision.grant("has system scope");
+    }
+    return AccessDecision.deny("missing system scope");
   }
 
   public boolean verifyOneOfSystemScope(@NonNull Set<String> grantedScopes) {
