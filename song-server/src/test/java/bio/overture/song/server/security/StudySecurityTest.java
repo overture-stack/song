@@ -158,6 +158,60 @@ public class StudySecurityTest {
   }
 
   @Test
+  public void restrictedFields_visibleToEditorAdminAndService() {
+    assertThat(
+            studySecurity.canViewRestrictedAnalysisFields(
+                userAuthentication(false, List.of(STUDY_ID), List.of()), STUDY_ID))
+        .isTrue();
+    assertThat(
+            studySecurity.canViewRestrictedAnalysisFields(
+                userAuthentication(true, List.of(), List.of()), STUDY_ID))
+        .isTrue();
+    assertThat(studySecurity.canViewRestrictedAnalysisFields(serviceAuthentication(), STUDY_ID))
+        .isTrue();
+  }
+
+  @Test
+  public void restrictedFields_hiddenFromReadOnlyUser() {
+    val authentication = userAuthentication(false, List.of("OTHER"), List.of(STUDY_ID));
+
+    assertThat(studySecurity.canViewRestrictedAnalysisFields(authentication, STUDY_ID)).isFalse();
+    assertThat(studySecurity.canViewRestrictedAnalysisFields(authentication, "OTHER")).isTrue();
+  }
+
+  @Test
+  public void restrictedFieldsInAllStudies_onlyForServiceAndAdmin() {
+    assertThat(studySecurity.canViewRestrictedAnalysisFieldsInAllStudies(serviceAuthentication()))
+        .isTrue();
+    assertThat(
+            studySecurity.canViewRestrictedAnalysisFieldsInAllStudies(
+                userAuthentication(true, List.of(), List.of())))
+        .isTrue();
+    assertThat(
+            studySecurity.canViewRestrictedAnalysisFieldsInAllStudies(
+                userAuthentication(false, List.of(STUDY_ID), List.of())))
+        .isFalse();
+    assertThat(studySecurity.canViewRestrictedAnalysisFieldsInAllStudies(null)).isFalse();
+  }
+
+  @Test
+  public void restrictedFieldsInAllStudies_otherProviderAlwaysVisible() {
+    val otherProvider =
+        StudySecurity.builder()
+            .studyPrefix("STUDY.")
+            .studySuffix(".WRITE")
+            .systemScope("song.WRITE")
+            .provider("keycloak")
+            .build();
+
+    assertThat(otherProvider.canViewRestrictedAnalysisFieldsInAllStudies(null)).isTrue();
+    assertThat(
+            otherProvider.canViewRestrictedAnalysisFields(
+                userAuthentication(false, List.of(), List.of(STUDY_ID)), STUDY_ID))
+        .isTrue();
+  }
+
+  @Test
   public void userWithoutStudy_cannotReadOrWrite() {
     val authentication = userAuthentication(false, List.of("OTHER"), List.of("OTHER"));
 

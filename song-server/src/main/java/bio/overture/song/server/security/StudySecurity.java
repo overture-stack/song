@@ -140,6 +140,56 @@ public class StudySecurity {
     return logStudyAccess("write", studyId, authentication, decision);
   }
 
+  /**
+   * Checks whether the requester may see restricted analysis fields in a study. The result is
+   * logged at DEBUG level with the requester, study, and reason.
+   *
+   * <p>With the pcglauthz provider, this is true for:
+   *
+   * <ul>
+   *   <li>a verified service
+   *   <li>a user for whom {@link AuthZAuthorizationService#checkEditStudy} grants the study
+   * </ul>
+   *
+   * <p>It is false for any other authentication type. With any other provider, it is always true.
+   */
+  public boolean canViewRestrictedAnalysisFields(
+      @NonNull Authentication authentication, @NonNull final String studyId) {
+    if (!"pcglauthz".equalsIgnoreCase(provider)) {
+      return true;
+    }
+
+    AccessDecision decision;
+    if (authentication instanceof AuthZServiceTokenAuthentication) {
+      decision = AccessDecision.grant("verified service");
+    } else if (authentication instanceof AuthZUserTokenAuthentication) {
+      val claims = ((AuthZUserTokenAuthentication) authentication).getUserClaims();
+      decision = authZAuthorizationService.checkEditStudy(claims, studyId);
+    } else {
+      decision = unsupportedAuthentication(authentication);
+    }
+
+    return decision.isGranted();
+  }
+
+  /**
+   * Checks whether the requester may see restricted analysis fields in every study, without naming
+   * one. Nothing is logged.
+   *
+   * <p>With the pcglauthz provider, this is true for a verified service or a user whose claims mark
+   * them as a data admin, and false otherwise. With any other provider, it is always true.
+   */
+  public boolean canViewRestrictedAnalysisFieldsInAllStudies(Authentication authentication) {
+    if (!"pcglauthz".equalsIgnoreCase(provider)) {
+      return true;
+    }
+    if (authentication instanceof AuthZServiceTokenAuthentication) {
+      return true;
+    }
+    return authentication instanceof AuthZUserTokenAuthentication
+        && ((AuthZUserTokenAuthentication) authentication).getUserClaims().isDataAdmin();
+  }
+
   private static AccessDecision unsupportedAuthentication(Authentication authentication) {
     return AccessDecision.deny(
         "unsupported authentication type " + authentication.getClass().getSimpleName());
