@@ -39,7 +39,7 @@ public class RestrictedAnalysisFieldsAdviceTest {
           "analysisId",
           "A1",
           "experiment",
-          Map.of("submitter_experiment_id", "EXP-1", "platform", "ILLUMINA"));
+          Map.of("submitter_experiment_ids", List.of("EXP-1"), "platform", "ILLUMINA"));
 
   private StudySecurity studySecurity;
 
@@ -111,7 +111,7 @@ public class RestrictedAnalysisFieldsAdviceTest {
 
     assertThat(result).isInstanceOf(JsonNode.class);
     JsonNode analysis = ((JsonNode) result).get(0);
-    assertThat(analysis.at("/experiment/submitter_experiment_id").isMissingNode()).isTrue();
+    assertThat(analysis.at("/experiment/submitter_experiment_ids").isMissingNode()).isTrue();
     assertThat(analysis.at("/experiment/platform").asText()).isEqualTo("ILLUMINA");
     assertThat(analysis.get("analysisId").asText()).isEqualTo("A1");
   }
@@ -164,13 +164,14 @@ public class RestrictedAnalysisFieldsAdviceTest {
             List.of(
                 new ObjectMapper()
                     .valueToTree(
-                        Map.of("experiment", Map.of("submitter_experiment_id", "EXP-1")))));
+                        Map.of(
+                            "experiment", Map.of("submitter_experiment_ids", List.of("EXP-1"))))));
 
     Object result = write(advice(studySecurity), List.of(payload));
 
     assertThat(
             ((JsonNode) result)
-                .at("/0/payloads/0/experiment/submitter_experiment_id")
+                .at("/0/payloads/0/experiment/submitter_experiment_ids")
                 .isMissingNode())
         .isTrue();
   }
@@ -179,7 +180,7 @@ public class RestrictedAnalysisFieldsAdviceTest {
   public void noAuthentication_fieldHidden() {
     Object result = write(advice(studySecurity), ANALYSIS);
 
-    assertThat(((JsonNode) result).at("/experiment/submitter_experiment_id").isMissingNode())
+    assertThat(((JsonNode) result).at("/experiment/submitter_experiment_ids").isMissingNode())
         .isTrue();
   }
 

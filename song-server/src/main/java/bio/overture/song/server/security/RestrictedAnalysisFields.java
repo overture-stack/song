@@ -10,7 +10,7 @@ import lombok.NonNull;
 public final class RestrictedAnalysisFields {
 
   /** Field names that {@link #redact} removes, at any depth. */
-  public static final Set<String> FIELD_NAMES = Set.of("submitter_experiment_id");
+  public static final Set<String> FIELD_NAMES = Set.of("submitter_experiment_ids");
 
   private static final String STUDY_ID = "studyId";
 

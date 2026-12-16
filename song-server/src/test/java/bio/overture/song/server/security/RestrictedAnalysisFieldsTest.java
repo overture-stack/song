@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import lombok.SneakyThrows;
@@ -25,9 +26,9 @@ public class RestrictedAnalysisFieldsTest {
   public void hidden_removesTopLevelAndNestedFields() {
     JsonNode tree =
         json(
-            "{'studyId':'S1','submitter_experiment_id':'X1',"
-                + "'experiment':{'submitter_experiment_id':'X2','platform':'ILLUMINA'},"
-                + "'samples':[{'submitter_experiment_id':'X3','sampleType':'DNA'}]}");
+            "{'studyId':'S1','submitter_experiment_ids':['X1'],"
+                + "'experiment':{'submitter_experiment_ids':['X2'],'platform':'ILLUMINA'},"
+                + "'samples':[{'submitter_experiment_ids':['X3'],'sampleType':'DNA'}]}");
 
     boolean removed = RestrictedAnalysisFields.redact(tree, VIEW_NONE);
 
@@ -41,7 +42,7 @@ public class RestrictedAnalysisFieldsTest {
 
   @Test
   public void visible_keepsAllFields() {
-    JsonNode tree = json("{'studyId':'S1','experiment':{'submitter_experiment_id':'X1'}}");
+    JsonNode tree = json("{'studyId':'S1','experiment':{'submitter_experiment_ids':['X1']}}");
     JsonNode original = tree.deepCopy();
 
     boolean removed = RestrictedAnalysisFields.redact(tree, VIEW_ALL);
@@ -51,23 +52,34 @@ public class RestrictedAnalysisFieldsTest {
   }
 
   @Test
+  public void hidden_removesFieldWhenStringOrArray() {
+    for (String value : List.of("'X1'", "['X1','X2']")) {
+      JsonNode tree =
+          json("{'studyId':'S1','experiment':{'submitter_experiment_ids':" + value + "}}");
+
+      assertThat(RestrictedAnalysisFields.redact(tree, VIEW_NONE)).as(value).isTrue();
+      assertThat(tree).as(value).isEqualTo(json("{'studyId':'S1','experiment':{}}"));
+    }
+  }
+
+  @Test
   public void list_decidesPerAnalysisStudy() {
     JsonNode tree =
         json(
-            "[{'studyId':'S1','submitter_experiment_id':'X1'},"
-                + "{'studyId':'S2','submitter_experiment_id':'X2'}]");
+            "[{'studyId':'S1','submitter_experiment_ids':['X1']},"
+                + "{'studyId':'S2','submitter_experiment_ids':['X2']}]");
 
     RestrictedAnalysisFields.redact(tree, Set.of("S2")::contains);
 
     assertThat(tree)
-        .isEqualTo(json("[{'studyId':'S1'},{'studyId':'S2','submitter_experiment_id':'X2'}]"));
+        .isEqualTo(json("[{'studyId':'S1'},{'studyId':'S2','submitter_experiment_ids':['X2']}]"));
   }
 
   @Test
   public void wrapperWithoutStudyId_redactsAnalysesInside() {
     // Shape of GetAnalysisResponse from the paginated endpoint
     JsonNode tree =
-        json("{'totalAnalyses':1,'analyses':[{'studyId':'S1','submitter_experiment_id':'X1'}]}");
+        json("{'totalAnalyses':1,'analyses':[{'studyId':'S1','submitter_experiment_ids':['X1']}]}");
 
     RestrictedAnalysisFields.redact(tree, VIEW_NONE);
 
@@ -77,7 +89,7 @@ public class RestrictedAnalysisFieldsTest {
   @Test
   public void hiddenStudy_nestedStudyIdCannotUnhide() {
     JsonNode tree =
-        json("{'studyId':'S1','donor':{'studyId':'S2','submitter_experiment_id':'X1'}}");
+        json("{'studyId':'S1','donor':{'studyId':'S2','submitter_experiment_ids':['X1']}}");
 
     RestrictedAnalysisFields.redact(tree, Set.of("S2")::contains);
 
@@ -86,11 +98,11 @@ public class RestrictedAnalysisFieldsTest {
 
   @Test
   public void objectWithoutStudy_isNotRedacted() {
-    JsonNode tree = json("{'submitter_experiment_id':'X1'}");
+    JsonNode tree = json("{'submitter_experiment_ids':['X1']}");
 
     boolean removed = RestrictedAnalysisFields.redact(tree, VIEW_NONE);
 
     assertThat(removed).isFalse();
-    assertThat(tree).isEqualTo(json("{'submitter_experiment_id':'X1'}"));
+    assertThat(tree).isEqualTo(json("{'submitter_experiment_ids':['X1']}"));
   }
 }
